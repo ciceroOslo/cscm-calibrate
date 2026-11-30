@@ -90,10 +90,7 @@ def scenario_scendata(indata: str, tier: str) -> dict:
         rf_solar_file=SOLAR,
         rf_luc_file=luc,
     )[0]
-    sd = picontrol_start({**sd, "conc_run": True, "scenname": scen})
-    # pass volcanic per hemisphere: ciceroscm (<= b7adfc6) ignores rf_volc_data
-    volc = sd.pop("rf_volc_data")
-    return {**sd, "rf_volc_n_data": volc, "rf_volc_s_data": volc}
+    return picontrol_start({**sd, "conc_run": True, "scenname": scen})
 
 
 def _hemispheric_run(model: CICEROSCM, pamset_emiconc: dict | None = None):
