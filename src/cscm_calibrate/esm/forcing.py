@@ -72,9 +72,10 @@ def picontrol_start(sd: dict) -> dict:
 
 def scenario_scendata(indata: str, tier: str) -> dict:
     """Concentration-driven scendata for a ScenarioMIP tier, from 1850 rest."""
-    # ML has no RCMIP3 volcanic or land-use file: use M's volcanic and ML's AR7
+    # ML has no RCMIP3 volcanic file; volcanic forcing is the same for every tier,
+    # so use M's. Every tier, ML included, uses the RCMIP3 land-use file.
     volc = f"VOLC_RCMIP_scen7-{'M' if tier == 'ML' else tier}_RCMIP3.txt"
-    luc = f"LUCalbedo_RCMIP_scen7-{tier}_{'AR7' if tier == 'ML' else 'RCMIP3'}.txt"
+    luc = f"LUCalbedo_RCMIP_scen7-{tier}_RCMIP3.txt"
     scen = f"scen7-{tier}"
     sd = define_scendata_for_scm(
         indata,
@@ -83,7 +84,7 @@ def scenario_scendata(indata: str, tier: str) -> dict:
         df_emis=f"{scen}_em_{GASES}",
         nystart=NYSTART,
         nyend=NYEND,
-        emstart=NYEND,
+        emstart=NYEND + 1,
         sunvolc=1,
         rf_volc_file=volc,
         rf_solar_file=SOLAR,
