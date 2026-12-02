@@ -253,7 +253,7 @@ def make_scenariodata_argdict(run_type, scen_name, scen_name_strip, yend, includ
             arg_dict["rf_luc_file"] = "LUCalbedo_RCMIP_historical_RCMIP3.txt"
         else:
             # The historical file is zero after HIST_LUC_END: don't use it for
-            # scenarios, make the missing file (make_scen7_landuse_files.py)
+            # scenarios. Missing files come from cscm-input-data-generation.
             raise FileNotFoundError(f"No land-use albedo file for {scen_name}")
     
     # Pick correct emissions file:
