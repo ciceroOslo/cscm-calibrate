@@ -10,6 +10,7 @@ from datetime import date
 
 import numpy as np
 
+from .cmip_prior import CMIPConfigDistro, load_response_prior
 from .prune_distribution_to_timeseries import prune_all_chunks
 from .run_prior_ensemble import run_prior_ensemble
 from .set_up_calibration_configs_and_run import define_scendata_for_scm, make_padded_pdo_timeseries
@@ -39,6 +40,30 @@ sys.path.insert(0, os.path.join(cscm_path, "src"))
 from ciceroscm.parallel._configdistro import (  # noqa: E402
     _ConfigDistro,
 )
+
+
+def make_config_distro(prior_cfgs):
+    """
+    Config distribution for the prior ensemble
+
+    Uniform (Latin hypercube) over ``prior_distro_dict``, unless ``prior_configs``
+    has ``cmip_prior``: ``{"file": <npz>, "defensive_fraction": 0.15, "seed": 0}``,
+    in which case the response parameters come from that CMIP-informed prior (see
+    :mod:`cscm_calibrate.cmip_prior`).
+    """
+    kwargs = {
+        "distro_dict": prior_cfgs["prior_distro_dict"],
+        "setvalues": prior_cfgs["set_values"],
+    }
+    cmip = prior_cfgs.get("cmip_prior")
+    if cmip is None:
+        return _ConfigDistro(**kwargs)
+    return CMIPConfigDistro(
+        **kwargs,
+        prior=load_response_prior(cmip["file"]),
+        defensive_fraction=cmip.get("defensive_fraction", 0.15),
+        seed=cmip.get("seed", 0),
+    )
 
 
 class CSCMCalibrationPipeline:
@@ -160,6 +185,9 @@ class CSCMCalibrationPipeline:
                 configs_raw["prior_configs"]["input_dir"] = os.path.abspath(
                     os.path.join(config_dir, input_dir)
                 )
+        cmip = configs_raw.get("prior_configs", {}).get("cmip_prior")
+        if cmip is not None and not os.path.isabs(cmip["file"]):
+            cmip["file"] = os.path.abspath(os.path.join(config_dir, cmip["file"]))
 
         if constraints_to_read_separately is not None:
             configs_raw["constraint_configs"] = make_constraints_config_from_RCMIP_csv(
@@ -198,10 +226,7 @@ class CSCMCalibrationPipeline:
           and `run_prior_ensemble`.
         """
         prior_cfgs = self.configs["prior_configs"]
-        testconfig = _ConfigDistro(
-            distro_dict=prior_cfgs["prior_distro_dict"],
-            setvalues=prior_cfgs["set_values"],
-        )
+        testconfig = make_config_distro(prior_cfgs)
         scenariodata = define_scendata_for_scm(
             test_data_dir=prior_cfgs["input_dir"],
             gaspam=prior_cfgs["gases"],
