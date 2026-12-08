@@ -4,11 +4,12 @@ import sys
 import pandas as pd
 import numpy as np
 from pathlib import Path
+from copy import deepcopy
 #import xarray as xr
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "../", "src"))
 
-from cscm_calibrate.set_up_calibration_configs_and_run import define_scendata_for_scm, get_df_from_input_w_data_handler
+from cscm_calibrate.set_up_calibration_configs_and_run import define_scendata_for_scm, get_df_from_input_w_data_handler, get_reference_dict_from_input_dfs_w_inputhandler
 
 #cscm_root = "../ciceroscm/"
 cscm_root = "/div/no-backup-nac/users/masan/GRAFITE/ciceroscm/"
@@ -147,6 +148,12 @@ fallback_concentrations = get_df_from_input_w_data_handler(
     f"historical_conc_{gases_ep}", 
     nyend=yendmax, nystart=ystart, case_type="conc"
     )
+em_cmip7 = get_df_from_input_w_data_handler(
+    None, 
+    input_dir, 
+    f"historical_em_{gases_ep}", 
+    nyend=yendmax, nystart=ystart, case_type="emis"
+    )
 em_piControl = get_df_from_input_w_data_handler(
     None, 
     input_dir, 
@@ -159,7 +166,13 @@ conc_piControl = get_df_from_input_w_data_handler(
     f"piControl_conc_{gases_ep}", 
     nyend=yendmax, nystart=ystart, case_type="conc"
     )
-lucalbedo_piControl = os.path.join(input_dir,"LUCalbedo_RCMIP_constant_zero_RCMIP3.txt") 
+lucalbedo_piControl = os.path.join(input_dir,"LUCalbedo_RCMIP_constant_zero_RCMIP3.txt")
+reference_dict_cmip7 = get_reference_dict_from_input_dfs_w_inputhandler(
+    em_df=em_cmip7,
+    conc_df=fallback_concentrations,
+    gaspam=gases_df,
+    ref_yr=2010
+)
 
 # Not system independent, can only be run on amoc or qbo
 # If running on different system, this must be changed
@@ -184,10 +197,21 @@ def calc_nat_emis_n2o_and_ch4():
     n2o_conc_0 = conc_piControl.loc[1750, "N2O"]
     ch4_emis_0 = em_piControl.loc[1750, "CH4"]
     n2o_emis_0 = em_piControl.loc[1750, "N2O"]
+    nox_emis_0 = em_piControl.loc[1750, "NOx"]
+    co_emis_0 = em_piControl.loc[1750, "CO"]
+    nmvoc_emis_0 = em_piControl.loc[1750, "NMVOC"]
     beta_n2o = gases_df["BETA"]["N2O"]
     tau_n2o = gases_df["TAU1"]["N2O"]
     beta_ch4 = gases_df["BETA"]["CH4"]
-    q_ch4 = 1/gases_df["TAU1"]["CH4"]*(-0.32*(np.log(ch4_conc_0) - np.log(1751.0))+1) +  1/gases_df["TAU2"]["CH4"] + 1/gases_df["TAU3"]["CH4"]
+    q_ch4_from_tar = 1/gases_df["TAU1"]["CH4"]*(
+        -0.32*(np.log(ch4_conc_0) - np.log(1751.0))
+        + 0.0042*(nox_emis_0 - reference_dict_cmip7["NOx_ref_CH4"])
+        -0.000105*(co_emis_0 - reference_dict_cmip7["CO_ref_CH4"])
+        -0.000315*(nmvoc_emis_0 - reference_dict_cmip7["NMVOC_ref_CH4"])
+        + 1
+        )
+    #q_ch4_from_tar =   1/gases_df["TAU1"]["CH4"]*(-0.32*(np.log(ch4_conc_0) - np.log(1751.0)) + 1) # Placeholder value since the original calculation is commented out
+    q_ch4 = q_ch4_from_tar +  1/gases_df["TAU2"]["CH4"] + 1/gases_df["TAU3"]["CH4"]
     em_nat_n2o = beta_n2o * (n2o_conc_0) / tau_n2o - n2o_emis_0
     em_nat_ch4 = beta_ch4 * (ch4_conc_0) * q_ch4 - ch4_emis_0
     return em_nat_n2o, em_nat_ch4
@@ -210,11 +234,13 @@ def make_scenariodata_argdict(run_type, scen_name, scen_name_strip, yend, includ
     if run_type == "idealised" or scen_name.endswith("piControl"):
         arg_dict["sunvolc"] = 0
         arg_dict["rf_luc_file"] = lucalbedo_piControl
-        if not scen_name == "esm-allGHG-piControl":
+        if not scen_name.startswith("esm-allGHG-"):
             arg_dict["df_nat_ch4"] = make_dataframe_of_zeros("CH4", ystart, yend+1)
             arg_dict["df_nat_n2o"] = make_dataframe_of_zeros("N2O", ystart, yend+1)
         else:
             val_n2o, val_ch4 = calc_nat_emis_n2o_and_ch4()
+            print(val_n2o, val_ch4)
+            #sys.exit(4)
             arg_dict["df_nat_ch4"] = make_dataframe_of_zeros("CH4", ystart, yend+1, constant_value=val_ch4)
             arg_dict["df_nat_n2o"] = make_dataframe_of_zeros("N2O", ystart, yend+1, constant_value=val_n2o)
     else:
@@ -343,9 +369,23 @@ def take_scenario_row_define_scendata_and_run(row, run_type, variables=None, don
     # print(scendata)
     #sys.exit(4)
     #try:
-    results = distrorun.run_over_distribution(
-        scendata, output_vars=variables, max_workers=20
-    )
+    print(scen_name)
+
+    if (row["Type"] == "idealised" and scen_name.startswith("esm-allGHG-")) or scen_name == ("esm-allGHG-piControl"):
+        distrorun_now = deepcopy(distrorun)
+
+        #sys.exit(4)
+        for cfg in distrorun_now.cfgs:
+            cfg["pamset_emiconc"]["em_ref_values"] = reference_dict_cmip7
+        #sys.exit(4)
+        results = distrorun_now.run_over_distribution(
+            scendata, output_vars=variables, max_workers=20
+        )             
+
+    else: 
+        results = distrorun.run_over_distribution(
+            scendata, output_vars=variables, max_workers=20
+        )
     # except Exception as e:
     #     print(f"Error running scenario {scen_name}: {e}")
     #     del scendata
@@ -371,7 +411,7 @@ def dump_results_to_netcdf(results, scenario_name):
 if __name__ == "__main__":
     #input_dir = "/div/no-backup-nac/users/masan/GRAFITE/temp_indata"
     #protocol_file = os.path.join("..", "..","rcmip-phase-3/RCMIP3_input_datafiles/", "rcmip_phase3_protocol_v1.1.0.xlsx")
-    protocol_file = os.path.join(input_dir, "rcmip_phase3_protocol_v3.0.1.xlsx")
+    protocol_file = os.path.join(input_dir, "rcmip_phase3_protocol_v3.0.2.xlsx")
     variables_all, variables_non_idealised, variables_non_idealised_emi, variables_non_idealised_conc =  read_output_variables_from_protocol(protocol_file)
     print(variables_all)
     print(variables_non_idealised_emi)
@@ -395,9 +435,6 @@ if __name__ == "__main__":
 
 
     for key1 in split_experiment_dfs:
-        if key1 == "idealised":
-            continue
-        print(split_experiment_dfs[key1].keys())
         for key2 in split_experiment_dfs[key1]:
             print(f"{key1} - {key2} : {split_experiment_dfs[key1][key2].shape}")
             print("---------------------------------------------------------")
@@ -414,8 +451,11 @@ if __name__ == "__main__":
                 # if key1 == "idealised":
                 #     print(f"Skipping scenario {row['Scenario']} as it's idealised")
                 #     continue
-                if row["Scenario"] in skip:
+                if row["Scenario"] in skip or row["Scenario"].endswith("bgc") or row["Scenario"].endswith("rad") or row["Scenario"].split("esm-")[-1].startswith("up"):
                     print(f"Skipping scenario {row['Scenario']} as it's in the skip list")
+                    continue
+                if row["Scenario"].endswith("carbon"):
+                    print(f"Skipping scenario {row['Scenario']} as it contains 'up'")
                     continue
                 print(row["Scenario"])
                 print(special_scen_skip)

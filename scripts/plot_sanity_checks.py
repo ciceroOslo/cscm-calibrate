@@ -1,5 +1,6 @@
 import os
 import glob
+import sys
 
 import pandas as pd
 import numpy as np
@@ -9,12 +10,13 @@ import matplotlib.pyplot as plt
 
 DUMP_DIR = os.path.join(os.path.dirname(__file__), "out_file_dump")
 PLOT_DIR = os.path.join(os.path.dirname(__file__), "sanity_plots")
-RUN_ID = "_252_6152"
+RUN_ID = "_95_8597"
 
 
 def load_csv(filepath):
     """Load a result CSV and return rows for the chosen run_id."""
     df = pd.read_csv(filepath, index_col=0)
+
     df = df[df["run_id"] == RUN_ID]
     return df
 
@@ -73,6 +75,7 @@ def plot_per_variable(files):
         fig.tight_layout()
         # sanitise variable name for filename
         safe_name = varname.replace("|", "_").replace(" ", "_").replace("/", "_")
+        print(f"Saving per-variable plot for {varname} to {os.path.join(var_plot_dir, f'{safe_name}.png')}")
         fig.savefig(os.path.join(var_plot_dir, f"{safe_name}.png"), dpi=150)
         plt.close(fig)
 
@@ -92,6 +95,9 @@ def plot_four_panel(files):
         (0, "Effective Radiative Forcing|Anthropogenic|CO2", "-"),
         (1, "Effective Radiative Forcing|Anthropogenic", "-"),
         (1, "Effective Radiative Forcing", "--"),
+        (1, "Effective Radiative Forcing|Anthropogenic|CH4", "--"),
+        (1, "Effective Radiative Forcing|Anthropogenic|N2O", "--"),
+        (1, "Effective Radiative Forcing|Anthropogenic|Ozone|Tropospheric Contribution", "--"),
         (2, "Surface Air Temperature Change", "-"),
         (3, "Heat Content|Ocean", "-"),
     ]
@@ -107,6 +113,8 @@ def plot_four_panel(files):
     os.makedirs(four_panel_dir, exist_ok=True)
 
     for fpath in sorted(files):
+        if str(fpath).endswith("exceedance_years.csv"):
+            continue
         df = load_csv(fpath)
         if df.empty:
             continue
@@ -119,8 +127,11 @@ def plot_four_panel(files):
         axes = axes.flatten()
 
         for panel_idx, varname, ls in panel_vars:
+            print(varname)
             match = df[df["variable"] == varname]
             if match.empty:
+                print(df["variable"].unique())
+                print("Found no match for variable:", varname)
                 continue
             values = match.iloc[0][ycols].values.astype(float)
             axes[panel_idx].plot(years, values, ls, linewidth=1.0, label=varname)
@@ -135,7 +146,8 @@ def plot_four_panel(files):
 
         fig.tight_layout()
         safe_label = label.replace("|", "_").replace(" ", "_").replace("/", "_")
-        fig.savefig(os.path.join(four_panel_dir, f"{safe_label}.png"), dpi=150)
+        print(f"Saving four panel figure for {label}:")
+        fig.savefig(os.path.join(four_panel_dir, f"{label}_{safe_label}.png"), dpi=150)
         plt.close(fig)
 
     print(f"Saved {len(files)} 4-panel plots to {four_panel_dir}")
@@ -143,17 +155,22 @@ def plot_four_panel(files):
 
 if __name__ == "__main__":
     os.makedirs(PLOT_DIR, exist_ok=True)
-
-    esm_allghg_ssp_files = sorted(glob.glob(os.path.join(DUMP_DIR, "esm-allGHG-ssp*_rcmip_*.csv")))
+    skip = False
+    esm_allghg_ssp_files = sorted(glob.glob(os.path.join(DUMP_DIR, "esm-allGHG-s*_rcmip_*.csv")))
     all_files = sorted(glob.glob(os.path.join(DUMP_DIR, "*_rcmip_*.csv")))
 
-    print(f"esm-allGHG-ssp files: {len(esm_allghg_ssp_files)}")
-    print(f"All files: {len(all_files)}")
+    picontrol = sorted(glob.glob(os.path.join(DUMP_DIR, "esm-allGHG-piControl*_rcmip_*.csv")))
+    if not skip:
+        print(f"esm-allGHG-ssp files: {len(esm_allghg_ssp_files)}")
+        print(f"All files: {len(all_files)}")
 
-    print("\n--- Per-variable plots (esm-allGHG-ssp) ---")
-    plot_per_variable(esm_allghg_ssp_files)
+        print("\n--- Per-variable plots (esm-allGHG-ssp) ---")
+        plot_per_variable(esm_allghg_ssp_files)
 
-    print("\n--- 4-panel overview (all files) ---")
-    plot_four_panel(all_files)
+        print("\n--- 4-panel overview (all files) ---")
+        plot_four_panel(all_files)
+    else:
+        print("\n--- 4-panel overview (piControl) ---")
+        plot_four_panel(picontrol)        
 
     print("\nDone.")

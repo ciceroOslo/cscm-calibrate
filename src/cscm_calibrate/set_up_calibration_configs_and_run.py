@@ -106,6 +106,25 @@ def get_df_from_input_w_data_handler(  # noqa: PLR0913
         )
     return input_concrete
 
+def get_reference_dict_from_input_dfs_w_inputhandler(
+        em_df: pd.DataFrame,
+        conc_df: pd.DataFrame,
+        gaspam: pd.DataFrame,
+        ref_yr: int = 2010
+    ) -> dict:
+        """
+        Create a reference dictionary from input DataFrames using the input handler.
+
+        Parameters
+        ----------
+        em_df : pd.DataFrame
+            DataFrame containing historical emissions data.
+        """
+        reference_input = input_handler.InputHandler(
+            {"emissions_data": em_df, "concentrations_data": conc_df, "gaspam_data": gaspam}
+        )
+        return reference_input.get_reference_values(ref_yr=ref_yr)
+
 
 def define_scendata_for_scm(  # noqa: PLR0913
     test_data_dir,

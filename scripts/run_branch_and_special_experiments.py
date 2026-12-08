@@ -305,7 +305,7 @@ def get_default_inputs_histext() -> dict:
 	scendata = define_scendata_for_scm(INPUT_DIR, **arg_dict)
 	return scendata
 
-def process_histext_experiments() -> dict:
+#def process_histext_experiments() -> dict:
 
 
 
