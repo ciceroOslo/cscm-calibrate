@@ -316,7 +316,7 @@ class CSCMCalibrationPipeline:
             file_endstring=file_endstring,
             output_ensemble_size=self.configs["meta_configs"]["output_ensemble_size"],
             targ_paramat_fname=targ_paramat_fname,
-
+            draw_seed=self.configs["meta_configs"].get("draw_seed", 10099),
         )
 
     def run_full_calibration_pipeline(self):

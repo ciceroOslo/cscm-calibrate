@@ -14,6 +14,7 @@ import scipy.stats
 from tqdm.auto import tqdm
 
 from .plot_distributions_w_obs import pam_plotting
+from .reproducible_draw import weighted_draw, write_weights_and_manifest
 from .shared_functions import get_project_root, make_config_distro_json
 
 NINETY_TO_ONESIGMA = scipy.stats.norm.ppf(0.95)
@@ -268,11 +269,11 @@ def get_unique_code_weights(  # noqa: PLR0913
     # print(our_values.max())
     our_values_bin_idx = np.digitize(our_values, bins=bin_edges)
 
-    existing_weighted_bin_counts = np.nan * np.zeros(our_values_bin_counts.shape[0])
-    for i in range(existing_weighted_bin_counts.shape[0]):
-        # print((i + 1))
-        # print(weights[(our_values_bin_idx == i + 1)].sum())
-        existing_weighted_bin_counts[i] = weights[(our_values_bin_idx == i + 1)].sum()
+    # weighted count of samples in each bin (digitize index i + 1 is bin i)
+    nbins = our_values_bin_counts.shape[0]
+    existing_weighted_bin_counts = np.bincount(
+        our_values_bin_idx, weights=weights, minlength=nbins + 2
+    )[1 : nbins + 1]
     # print(k)
     # print(j)
     if np.equal(j, 0) and np.equal(k, 0):
@@ -314,12 +315,13 @@ def get_unique_code_weights(  # noqa: PLR0913
     return unique_code_weights, our_values_bin_idx
 
 
-def weight_ensemble_and_draw(
+def weight_ensemble_and_draw(  # noqa: PLR0913
     constraint_config,
     file_endstring,
     output_ensemble_size=500,
     plot_pam_distributions=True,
     targ_paramat_fname=None,
+    draw_seed=10099,
 ):
     """
     Reweights an ensemble of samples based on constraints,
@@ -345,12 +347,19 @@ def weight_ensemble_and_draw(
     plot_pam_distributions : bool, optional
         If True, plots parameter distributions before and after
         reweighting (default is True).
+    targ_paramat_fname : str, optional
+        Target/parameter HDF5 file in the output directory (default
+        ``data_all_targs_paramats{file_endstring}.h5``).
+    draw_seed : int, optional
+        Seed for the weighted draw (default 10099).
 
     Returns
     -------
     None
         The function saves the drawn samples and their configuration
-        to a JSON file and prints information to stdout.
+        to ``draw_samples_{n}{file_endstring}.json``, with the weights
+        (``..._weights.npz``) and a manifest (``..._manifest.json``) that
+        ``reproducible_draw.verify_draw`` checks the draw against.
 
     Raises
     ------
@@ -366,9 +375,7 @@ def weight_ensemble_and_draw(
         targ_paramat_fname = f"data_all_targs_paramats{file_endstring}.h5"
     print(f"Weighting ensmble using target data in {targ_paramat_fname}")
 
-    store = pd.HDFStore(
-        os.path.join(output_dir, targ_paramat_fname)
-    )
+    store = pd.HDFStore(os.path.join(output_dir, targ_paramat_fname), "r")
     targ = store["targ"]
     parammat = store["parammat"]
 
@@ -386,9 +393,10 @@ def weight_ensemble_and_draw(
         # print(targ)
         # print(constraint)
         ##print(constraint_config["Variable Name"][varnum])
+        # stored targets can be object dtype, which makes binning ~10x slower
         data_in_dict[constraint] = targ[
             constraint_config["Variable Name"][varnum]
-        ].to_numpy()
+        ].to_numpy(dtype=float)
         samples = add_entry_to_sample_distributions(
             samples=samples, constraint_config=constraint_config, varnum=varnum
         )
@@ -402,8 +410,9 @@ def weight_ensemble_and_draw(
         data_in_dict,
         index=np.arange(targ.shape[0]),
     )
+    niterations = 60
     weights, gofs, gofs_full = calculate_sample_weights(
-        ar_distributions, accepted, niterations=60
+        ar_distributions, accepted, niterations=niterations
     )
 
     if plot_pam_distributions:  # pragma: no cover
@@ -421,19 +430,28 @@ def weight_ensemble_and_draw(
             "Not enough effective samples to draw the requested number of samples"
         )
 
-    drawn_samples = accepted.sample(
-        n=output_ensemble_size, replace=False, weights=weights, random_state=10099
+    ids_fname = f"valid_sample_ids_all_chunks{file_endstring}.npy"
+    all_ids = np.load(os.path.join(output_dir, ids_fname), allow_pickle=True)
+    drawn = weighted_draw(all_ids, weights, output_ensemble_size, draw_seed)
+
+    draw_name = f"draw_samples_{output_ensemble_size}{file_endstring}"
+    write_weights_and_manifest(
+        os.path.join(output_dir, draw_name),
+        all_ids,
+        weights,
+        drawn,
+        draw_seed,
+        constraint_config,
+        inputs={
+            "targ_paramat": os.path.join(output_dir, targ_paramat_fname),
+            "sample_ids": os.path.join(output_dir, ids_fname),
+        },
+        extra={"niterations": niterations},
     )
-
-    output_dir = os.path.join(get_project_root(), "output")
-
-    sample_ids = np.load(
-        os.path.join(output_dir, f"valid_sample_ids_all_chunks{file_endstring}.npy"),
-        allow_pickle=True,
-    )[drawn_samples.index.to_list()]
     make_config_distro_json(
-        parammat.iloc[drawn_samples.index.to_list(), :].to_numpy().transpose(),
+        parammat.iloc[drawn, :].to_numpy().transpose(),
         parammat.columns,
-        f"draw_samples_{output_ensemble_size}{file_endstring}.json",
-        index_list=sample_ids,
+        f"{draw_name}.json",
+        index_list=all_ids[drawn],
+        output_dir=output_dir,
     )
