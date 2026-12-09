@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 import scipy.stats
 
+from cscm_calibrate.reproducible_draw import verify_draw
 from cscm_calibrate.weigth_ensemble_from_constraints_and_draw import (
     add_entry_to_sample_distributions,
     calculate_sample_weights,
@@ -209,6 +210,7 @@ def test_weight_ensemble_and_draw(tmp_path, monkeypatch):
     }
 
     file_endstring = "_test"
+    (tmp_path / "output").mkdir()
 
     with patch("pandas.HDFStore", return_value=mock_store):
         with patch("numpy.load", return_value=np.arange(n_samples)):
@@ -231,8 +233,16 @@ def test_weight_ensemble_and_draw(tmp_path, monkeypatch):
                 print(args)
                 print(kwargs)
                 assert len(args) == 3  # Should have 3 arguments and
-                assert len(kwargs) == 1  # and one keyword argument
+                assert set(kwargs) == {"index_list", "output_dir"}
+                assert kwargs["output_dir"] == str(tmp_path / "output")
                 assert args[2] == f"draw_samples_10{file_endstring}.json"  # filename
+
+    # weights and manifest are saved next to the draw, and the draw verifies
+    stem = tmp_path / "output" / f"draw_samples_10{file_endstring}"
+    assert (tmp_path / "output" / f"{stem.name}_weights.npz").exists()
+    checks = verify_draw(f"{stem}_manifest.json")
+    assert checks["weights_sha256"] and checks["drawn_ids"]
+    assert len(set(kwargs["index_list"])) == 10
 
 
 def test_weight_ensemble_and_draw_input_too_small_raises(monkeypatch, tmp_path):
