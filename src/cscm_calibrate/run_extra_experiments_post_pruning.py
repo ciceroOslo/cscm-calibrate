@@ -5,7 +5,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from .shared_functions import get_project_root, make_config_distro_json, make_list_of_chunks_to_run, compute_ecs_gregory, store_h5_data
+from .shared_functions import get_project_root, make_config_distro_json, make_list_of_chunks_to_run, compute_ecs_gregory, store_h5_data, IDEALISED_TEMP_VAR
 
 # Get path to ciceroscm - one level up from project root
 cscm_path = os.path.abspath(os.path.join(get_project_root(), "..", "ciceroscm"))
@@ -200,9 +200,7 @@ def run_single_chunk_idealised_experiments(
 
     #sys.exit(4)
     if output_vars is None:
-        output_vars = ["Surface Air Ocean Blended Temperature Change",
-                       "Heat Content|Ocean"
-                       ]
+        output_vars = [IDEALISED_TEMP_VAR, "Heat Content|Ocean"]
     for scenarios in scenariodata:
         if "ref_yr" in scenarios.keys():
             for i, cfg in enumerate(distrorun1.cfgs):
@@ -223,7 +221,8 @@ def run_single_chunk_idealised_experiments(
         if targ_comp == "ECS":
             targ_list.append(compute_ecs_gregory(results_sub, calib_data["Yearstart_change"][i], calib_data["Yearend_change"][i]))
         elif targ_comp == "TCR" or targ_comp == "TCRE":
-            targ_np = results_sub.loc[results_sub["variable"]=="Surface Air Ocean Blended Temperature Change"][calib_data["Yearend_change"][i]].values - results_sub.loc[results_sub["variable"]=="Surface Air Ocean Blended Temperature Change"][calib_data["Yearstart_norm"][i]].values
+            temp = results_sub.loc[results_sub["variable"] == IDEALISED_TEMP_VAR]
+            targ_np = temp[calib_data["Yearend_change"][i]].values - temp[calib_data["Yearstart_norm"][i]].values
             targ_np = pd.Series(targ_np, name=targ_comp)
             targ_np.index.set_names("run_id", inplace=True)
             targ_list.append(targ_np)

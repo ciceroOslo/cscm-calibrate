@@ -82,7 +82,7 @@ def _ecs_abrupt_df(temp_curve, ohc_curve, n_years, run_id=0):
     """Build a one-member abrupt-4xCO2 DataFrame for Gregory regression."""
     years = list(range(n_years))
     year_cols = [str(y) for y in years]
-    temp_row = {"variable": "Surface Air Ocean Blended Temperature Change",
+    temp_row = {"variable": "Surface Air Temperature Change",
                 "run_id": run_id}
     ohc_row = {"variable": "Heat Content|Ocean", "run_id": run_id}
     for y in years:
@@ -121,6 +121,17 @@ def test_compute_ecs_gregory_returns_nan_for_too_few_points():
     assert np.isnan(ecs.iloc[0])
 
 
+def test_compute_ecs_gregory_measures_from_the_unforced_year():
+    """Year 0 is unforced and the forcing starts in year 1 (start_year). With N = F - lam*T
+    exactly, the Gregory fit must give F/lam/2 = 2, including the first-year jump."""
+    forcing, lam, n = 4.0, 1.0, 40
+    temp = [0.0] + [4.0 * (1 - np.exp(-y / 5)) for y in range(1, n)]
+    ohc = np.cumsum([0.0] + [forcing - lam * t for t in temp[1:]])
+    df, _ = _ecs_abrupt_df(lambda y: temp[y], lambda y: ohc[y], n)
+    ecs = compute_ecs_gregory(df, start_year=1, end_year=n - 1)
+    assert np.isclose(ecs.iloc[0], 2.0)
+
+
 # ---------------------------------------------------------------------------
 # run_single_chunk_idealised_experiments
 # ---------------------------------------------------------------------------
@@ -135,7 +146,7 @@ def _make_idealised_results():
     for run_id in (0, 1):
         temp_row = {
             "scenario": "abrupt-4xCO2",
-            "variable": "Surface Air Ocean Blended Temperature Change",
+            "variable": "Surface Air Temperature Change",
             "run_id": run_id,
         }
         ohc_row = {
@@ -151,7 +162,7 @@ def _make_idealised_results():
     for run_id in (0, 1):
         trow = {
             "scenario": "1pctCO2",
-            "variable": "Surface Air Ocean Blended Temperature Change",
+            "variable": "Surface Air Temperature Change",
             "run_id": run_id,
         }
         trow[1850] = 0.0
