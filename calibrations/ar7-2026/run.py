@@ -73,6 +73,9 @@ def check():
         "cscm_calibrate": str(Path(cscm_calibrate.__file__).parent),
         "ciceroscm": str(Path(ciceroscm.__file__).parent),
         "ciceroscm_version": getattr(ciceroscm, "__version__", None),
+        # a `git archive` export of ciceroscm carries its commit in COMMIT next to src/
+        "ciceroscm_commit": (Path(ciceroscm.__file__).parents[2] / "COMMIT").read_text().strip()
+        if (Path(ciceroscm.__file__).parents[2] / "COMMIT").exists() else None,
         "export_commit": (Path(cscm_calibrate.__file__).parents[2] / "COMMIT").read_text().strip()
         if (Path(cscm_calibrate.__file__).parents[2] / "COMMIT").exists() else None,
         "config_sha256": sha256(CONFIG), "targets_sha256": sha256(TARGETS),
