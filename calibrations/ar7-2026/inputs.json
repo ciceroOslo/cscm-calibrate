@@ -1,0 +1,24 @@
+{
+ "cmip_prior": {
+  "description": "Per-ESM response-parameter prior: 50 CMIP6/7 models x 2000 posterior draws of lambda, rlamdo, akapa, cpi, W, beto, mixed, ocean_efficacy, plus model uniqueness weights",
+  "file": "/storage/no-backup-nac/users/bensan/cscm-esm-runs/prior/cmip_response_prior.npz",
+  "sha256": "c7236029c239ba5d5e73a0e190508b41c520d5eaf70cb47bac577616d2c186fb",
+  "made_by": "prior/export_prior.py (cscm-esm-runs) from the fits_cmip6_v5 / fits_cmip7_v5 per-ESM fits (fit code merged: PRs #14-#17, #21, #24)",
+  "public": true
+ },
+ "ar7_targets": {
+  "description": "AR7 history targets (GMST 2004-23, OHC 1971-2020, aerosol ERF 2005-14, CO2 2023) and placeholder ECS/TCR/TCRE. Not public: not in this repository",
+  "file": "/storage/no-backup-nac/users/bensan/cscm-esm-runs/calib_test/ar7_targets.csv",
+  "sha256": "10e7450a7a82d03d3157083a1da449b26ef5e5e359ce3922842b144a158b9273",
+  "used_by": "IPCC weighting only",
+  "public": false
+ },
+ "ch5_chain_joint": {
+  "description": "AR7 Ch5 evidence chain, baseline joint ECS/TCR/TCRE samples. Not public: not in this repository",
+  "file": "/storage/no-backup-nac/users/bensan/ar7-ch5-evidence-chain/ch5_chain/exports/scm_targets/baseline_joint_ecs_tcr_tcre_samples.csv",
+  "sha256": "5c7015a4cf655ccd9e09b2663909bbc1c3464e85e4ff7d155694e2cd1908e7ec",
+  "made_by": "ar7-ch5-evidence-chain commit 56c4d91",
+  "used_by": "IPCC weighting only",
+  "public": false
+ }
+}

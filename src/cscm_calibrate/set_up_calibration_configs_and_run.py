@@ -77,9 +77,11 @@ def get_df_from_input_w_data_handler(  # noqa: PLR0913
         input_concrete = os.path.join(test_data_dir, input_concrete)
     if isinstance(input_concrete, (str, os.PathLike)):
         if case_type in ["CH4", "N2O"]:
-            print(nyend)
+            # One row per year from 1750; files end in different years (2023 or 2500),
+            # so take the end year from the file length rather than a fixed default.
+            nrows = len(pd.read_csv(input_concrete, header=None))
             input_concrete = input_handler.read_natural_emissions(
-                input_concrete, case_type#,endyear=nyend
+                input_concrete, case_type, endyear=1750 + nrows - 1
             )
             input_concrete = input_concrete.loc[:nyend]
         elif case_type == "emis":
