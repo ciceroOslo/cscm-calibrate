@@ -22,7 +22,10 @@ from scipy.ndimage import gaussian_filter
 
 
 def skewnorm_through(q05, q50, q95):
-    """Skew-normal distribution with the given 5th, 50th and 95th percentiles."""
+    """Skew-normal distribution with the given 5th, 50th and 95th percentiles (normal if symmetric)."""
+    if np.isclose(q50 - q05, q95 - q50):
+        # zero skew: the root finder cannot settle the shape parameter, so give the normal directly
+        return scipy.stats.skewnorm(0.0, q50, (q95 - q50) / scipy.stats.norm.ppf(0.95))
 
     def miss(x):
         return np.array(scipy.stats.skewnorm.ppf((0.05, 0.5, 0.95), *x)) - (q05, q50, q95)

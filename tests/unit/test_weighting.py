@@ -10,7 +10,9 @@ def wquant(x, w, q):
     return np.interp(q, np.cumsum(w[o]) / w.sum(), x[o])
 
 
-@pytest.mark.parametrize("q", [(0.92, 1.035, 1.191), (-1.78, -1.08, -0.44), (417.36, 419.36, 421.36)])
+@pytest.mark.parametrize(
+    "q", [(0.92, 1.035, 1.191), (-1.78, -1.08, -0.44), (417.36, 419.36, 421.36), (278.0, 380.0, 482.0)]
+)
 def test_skewnorm_through_hits_quantiles(q):
     d = skewnorm_through(*q)
     assert np.allclose(d.ppf([0.05, 0.5, 0.95]), q, atol=1e-6 * max(1, abs(q[1])))
