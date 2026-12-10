@@ -35,7 +35,21 @@ PYTHONPATH=src:<ciceroscm export>/src python calibrations/ar7-2026/run.py check 
 
 `check` writes `output/provenance.json`, which records the export commit, the ciceroscm commit, and the sha256 of the config, targets, inputs and forcing files.
 
-Weighting and draws are post-processing on `output/` and take minutes. Each draw has a manifest naming its weights, inputs and code commit (`reproducible_draw`, seed 10099).
+Then weight and draw both sets. This is post-processing on `output/` and takes minutes:
+
+```bash
+PYTHONPATH=<checkout>/src python calibrations/ar7-2026/weight.py <run_dir>
+```
+
+It writes the following into `<run_dir>/output/`:
+- `draw_rcmip_history_only_500.json` and `draw_ipcc_metric_reweighted_500.json`, each with weights and a manifest;
+- `member_targets.h5`;
+- `weighting_summary.txt`.
+
+Each manifest names the weighting code commit, the sha256 of every input (including the run's `provenance.json` and the private inputs), the fitted constraints, and the draw seed (10099). `verify_draw` must pass for both sets.
+
+- **RCMIP (history-only).** Rakes the CMIP-prior weights to the RCMIP3 targets: GMST, OHC, aerosol ERF, CO₂ and the ocean sink. The land sink is evaluated, not fitted. The model's ocean/land partition is off (ocean about 1.9, land about 4.4 Pg C/yr against 3.1 / 2.7), and fitting both collapses the weights onto about 120 effective members.
+- **IPCC (metric-reweighted).** Rakes the CMIP-prior weights to the AR7 history targets, then applies `density_ratio_reweight` to the Ch5 chain's joint ECS/TCR/TCRE at bandwidth 0.25.
 
 ## Runs
 
