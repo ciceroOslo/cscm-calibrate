@@ -14,6 +14,7 @@ count per model, a sample's ``model_weight`` is its importance weight for the mi
 
 The prior file is an ``.npz`` with ``model`` (M,), ``names`` (P,), ``theta`` (M, S, P):
 S posterior samples of P response parameters per model, and ``weight`` (M,).
+The parameters are whatever ``names`` lists; each must be sampled by the config.
 """
 
 import os
@@ -29,17 +30,6 @@ sys.path.insert(0, os.path.join(cscm_path, "src"))
 
 from ciceroscm.parallel._configdistro import (  # noqa: E402
     _ConfigDistro,
-)
-
-RESPONSE = (
-    "lambda",
-    "rlamdo",
-    "akapa",
-    "cpi",
-    "W",
-    "beto",
-    "mixed",
-    "ocean_efficacy",
 )
 
 

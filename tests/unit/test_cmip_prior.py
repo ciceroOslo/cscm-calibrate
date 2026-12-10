@@ -7,12 +7,13 @@ import pandas as pd
 import pytest
 
 from cscm_calibrate.cmip_prior import (
-    RESPONSE,
     CMIPConfigDistro,
     _ConfigDistro,
     load_response_prior,
 )
 from cscm_calibrate.cscm_calibrate import make_config_distro
+
+RESPONSE = ("lambda", "rlamdo", "akapa", "cpi", "W", "beto", "mixed", "ocean_efficacy")
 
 BOX = {name: [0.0, 1.0] for name in RESPONSE} | {
     "qo3": [0.4, 0.6],
