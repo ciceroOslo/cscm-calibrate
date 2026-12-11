@@ -8,7 +8,7 @@ sea_surface_fraction = 0.61*0.5+0.81*0.5
 earth_surface = 5.101e14
 conv_factor = s_pr_yr*sea_surface_fraction*earth_surface/1.e21
 #print(conv_factor)
-
+convert_heat_uptake_bool = False
 
 
 def move_ensemble_member_after_unit(df: pd.DataFrame) -> pd.DataFrame:
@@ -59,7 +59,7 @@ def rename_pg_c_unit(df: pd.DataFrame) -> pd.DataFrame:
     df.loc[pg_mask, "unit"] = "Gt C/yr"
     return df
 
-def main(delete_after = False, convert_heat_uptake = False, resume = True) -> None:
+def main(delete_after = False, convert_heat_uptake_bool = False, resume = True) -> None:
 	script_dir = Path(__file__).resolve().parent
 	input_dir = script_dir / "out_file_dump"
 	today_str = date.today().strftime("%Y%m%d")
@@ -78,7 +78,7 @@ def main(delete_after = False, convert_heat_uptake = False, resume = True) -> No
 			continue
 		df = pd.read_csv(csv_path, index_col=0)
 		df = move_ensemble_member_after_unit(df)
-		if convert_heat_uptake:
+		if convert_heat_uptake_bool:
 			df = convert_heat_uptake(df)
 		df = rename_pg_c_unit(df)
 
@@ -96,5 +96,5 @@ def main(delete_after = False, convert_heat_uptake = False, resume = True) -> No
 
 
 if __name__ == "__main__":
-	main(convert_heat_uptake=False)
+	main(convert_heat_uptake_bool=False)
 
