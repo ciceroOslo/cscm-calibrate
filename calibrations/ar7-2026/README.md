@@ -25,7 +25,7 @@ A private `inputs.json` (path in `CALIB_INPUTS`) pins each one by sha256:
 
 `run.py check` and `weight.py` stop if a file doesn't match its pin. `inputs.template.json` shows the format.
 
-`forcing_untracked.sha256` pins the forcing files that the repository tracks only as symlinks into an untracked `temp_indata/`.
+`forcing_untracked.sha256` pins the forcing files run 1 used. Run 1's commit predates #28, which committed these files: before it, some were only symlinks into an untracked `temp_indata/` and the idealised ones were missing. `setup_run.sh` fills them in from a pinned copy. Runs from later commits don't need this.
 
 ## Regenerate
 
