@@ -1,6 +1,7 @@
 """Weight the AR7-2026 ensemble and draw the RCMIP and IPCC sets.
 
-    PYTHONPATH=<checkout>/src python calibrations/ar7-2026/weight.py <run_dir> [<n_draw>]   (n_draw 500; smaller for smoke tests)
+    CALIB_INPUTS=<inputs.json> PYTHONPATH=<checkout>/src python calibrations/ar7-2026/weight.py <run_dir> [<n_draw>]
+    (n_draw 500; smaller for smoke tests)
 
 Reads <run_dir>/output (from run.py). Writes into the same folder, so verify_draw finds every input:
     member_targets.h5                     per pruned member: RCMIP3 and AR7 target quantities, ECS/TCR/TCRE
@@ -16,9 +17,11 @@ RCMIP (history-only): rake to the RCMIP3 v3.0.3 targets (rcmip3_targets_v3.0.3.c
 IPCC (metric-reweighted): rake to the AR7 history targets (GMST 2004-23, OHC 1971-2020, aerosol ERF 2005-14,
     CO2 2023; skew-normal through 5/50/95), then multiply by the density ratio to the AR7 Ch5 chain's joint
     ECS/TCR/TCRE (log space, bandwidth 0.25 chain sd). The AR7 targets and the chain are not public: their
-    paths and sha256 are in inputs.json, and they are symlinked into the output folder, not copied.
+    paths and sha256 are in $CALIB_INPUTS (kept outside the repository), and they are symlinked into the
+    output folder, not copied.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -70,11 +73,13 @@ def member_targets(out, ids):
 
 
 def private_input(name, out):
-    """Check a non-public input against inputs.json and symlink it next to the draws."""
-    rec = json.load(open(HERE / "inputs.json"))[name]
+    """Check a non-public input against $CALIB_INPUTS and symlink it next to the draws."""
+    if "CALIB_INPUTS" not in os.environ:
+        sys.exit("set CALIB_INPUTS to the inputs.json that pins the inputs outside the repository")
+    rec = json.load(open(os.environ["CALIB_INPUTS"]))[name]
     src = Path(rec["file"])
     if file_sha256(src) != rec["sha256"]:
-        sys.exit(f"{name}: {src} does not match the sha256 in inputs.json")
+        sys.exit(f"{name}: {src} does not match the sha256 in $CALIB_INPUTS")
     link = out / src.name
     if not link.exists():
         link.symlink_to(src)

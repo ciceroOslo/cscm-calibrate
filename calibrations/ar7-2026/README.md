@@ -18,10 +18,12 @@ One 2M-member CICERO-SCM ensemble, weighted two ways:
 
 ## Inputs outside the repository
 
-`inputs.json` pins each one by sha256:
+A private `inputs.json` (path in `CALIB_INPUTS`) pins each one by sha256:
 - the CMIP response prior;
 - the AR7 history targets (not public);
 - the Ch5 chain samples (not public).
+
+`run.py check` and `weight.py` stop if a file doesn't match its pin.
 
 `forcing_untracked.sha256` pins the forcing files that the repository tracks only as symlinks into an untracked `temp_indata/`.
 
@@ -30,7 +32,7 @@ One 2M-member CICERO-SCM ensemble, weighted two ways:
 ```bash
 calibrations/ar7-2026/setup_run.sh <commit> <run_dir>
 cd <run_dir>
-PYTHONPATH=src:<ciceroscm export>/src python calibrations/ar7-2026/run.py check prior prune idealised history
+CALIB_INPUTS=<inputs.json> PYTHONPATH=src:<ciceroscm export>/src python calibrations/ar7-2026/run.py check prior prune idealised history
 ```
 
 `check` writes `output/provenance.json`, which records the export commit, the ciceroscm commit, and the sha256 of the config, targets, inputs and forcing files.
@@ -38,7 +40,7 @@ PYTHONPATH=src:<ciceroscm export>/src python calibrations/ar7-2026/run.py check 
 Then weight and draw both sets. This is post-processing on `output/` and takes minutes:
 
 ```bash
-PYTHONPATH=<checkout>/src python calibrations/ar7-2026/weight.py <run_dir>
+CALIB_INPUTS=<inputs.json> PYTHONPATH=<checkout>/src python calibrations/ar7-2026/weight.py <run_dir>
 ```
 
 It writes the following into `<run_dir>/output/`:

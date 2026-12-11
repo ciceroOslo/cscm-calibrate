@@ -2,12 +2,13 @@
 
     python calibrations/ar7-2026/run.py <step> [<step> ...]     steps: check prior prune idealised history
     CALIB_CONFIG=<other.json> to run a smoke test with a smaller config
+    CALIB_INPUTS=<inputs.json> the sha256 pins of the inputs kept outside the repository (needed by check)
 
 Run from a `git archive` export of the commit you want to cite, with ciceroscm on the path. The package writes
 to <export>/output (fixed by the package), so each export is one run.
 
     check      record the code and inputs (commits, sha256) in output/provenance.json; stops if an input's
-               sha256 differs from inputs.json
+               sha256 differs from $CALIB_INPUTS
     prior      2M prior ensemble (CMIP prior for the response parameters, defensive fraction 0.15), history
                1750-2023 with RCMIP3 historical forcing
     prune      keep members within 0.17 K RMS of observed GMST
@@ -61,12 +62,14 @@ def output_dir():
 def check():
     import ciceroscm
     import cscm_calibrate
-    inputs = json.load(open(HERE / "inputs.json"))
+    if "CALIB_INPUTS" not in os.environ:
+        sys.exit("set CALIB_INPUTS to the inputs.json that pins the inputs outside the repository")
+    inputs = json.load(open(os.environ["CALIB_INPUTS"]))
     pc = json.load(open(CONFIG))["prior_configs"]
     found = {"cmip_prior": pc["cmip_prior"]["file"]}
     bad = {k: v for k, v in found.items() if sha256(v) != inputs[k]["sha256"]}
     if bad:
-        sys.exit(f"input sha256 differs from inputs.json: {bad}")
+        sys.exit(f"input sha256 differs from $CALIB_INPUTS: {bad}")
     data = Path(cscm_calibrate.__file__).parents[2] / "data" / "calibration_data_RCMIP"
     prov = {
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
