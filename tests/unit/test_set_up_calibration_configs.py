@@ -167,8 +167,9 @@ def test_define_scendata_for_scm_sunvolc_one_missing_files(monkeypatch, tmp_path
     assert entry["rf_luc_data"] is None
 
 
-def test_case_type_n2o_uses_loc_slice(monkeypatch):
-    """N2O/CH4 branch slices by .loc[:nyend] after read_natural_emissions."""
+def test_case_type_n2o_uses_loc_slice(monkeypatch, tmp_path):
+    """N2O/CH4 branch reads to the file's own end year, then slices by .loc[:nyend]."""
+    (tmp_path / "natural.txt").write_text("10\n11\n12\n13\n")
     df = pd.DataFrame({"value": [10.0, 11.0, 12.0, 13.0]}, index=[2020, 2021, 2022, 2023])
     mock_ih = MagicMock()
     mock_ih.read_natural_emissions.return_value = df
@@ -176,7 +177,7 @@ def test_case_type_n2o_uses_loc_slice(monkeypatch):
 
     result = get_df_from_input_w_data_handler(
         input_concrete="natural.txt",
-        test_data_dir="/data",
+        test_data_dir=str(tmp_path),
         expected_string="default.txt",
         nyend=2022,
         case_type="N2O",
@@ -184,9 +185,26 @@ def test_case_type_n2o_uses_loc_slice(monkeypatch):
     mock_ih.read_natural_emissions.assert_called_once()
     # call args: first positional should be joined path
     called_path = mock_ih.read_natural_emissions.call_args.args[0]
-    assert called_path == os.path.join("/data", "natural.txt")
+    assert called_path == os.path.join(str(tmp_path), "natural.txt")
+    # four rows from 1750: end year 1753
+    assert mock_ih.read_natural_emissions.call_args.kwargs["endyear"] == 1753
     # .loc[:2022] keeps three rows
     assert list(result.index) == [2020, 2021, 2022]
+
+
+@pytest.mark.parametrize("nyears", [274, 751])
+def test_natural_emissions_file_read_to_its_own_end_year(tmp_path, nyears):
+    """Files ending in 2023 (274 rows) or 2500 (751 rows) both load, cut at nyend."""
+    (tmp_path / "natemis.txt").write_text("".join(f"{i}\n" for i in range(nyears)))
+    result = get_df_from_input_w_data_handler(
+        input_concrete="natemis.txt",
+        test_data_dir=str(tmp_path),
+        expected_string="default.txt",
+        nyend=2023,
+        case_type="CH4",
+    )
+    assert result.index[0] == 1750
+    assert result.index[-1] == 2023
 
 
 def test_case_type_emis_renames_co2_columns(monkeypatch):
