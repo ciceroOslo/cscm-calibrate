@@ -44,6 +44,10 @@ RCMIP_NAME_MAPPING = {
     "Effective Radiative Forcing|Aerosols": "Effective Radiative Forcing|Anthropogenic|Aerosol",
 }
 
+# ECS, TCR and TCRE are defined on near-surface air temperature (GSAT), as in the ESMs and the
+# AR7 assessment; the historical GMST target stays on the blended temperature, as observed.
+IDEALISED_TEMP_VAR = "Surface Air Temperature Change"
+
 
 def get_project_root():
     """Get the project root directory (where this package is installed)."""
@@ -244,7 +248,7 @@ def make_dataframe_of_zeros(varname, start_year, end_year):
     df.index.name="year"
     return df
 
-def compute_ecs_gregory(abrupt_data, start_year, end_year):
+def compute_ecs_gregory(abrupt_data, start_year, end_year, temp_var=IDEALISED_TEMP_VAR):
     """
     Compute the Equilibrium Climate Sensitivity (ECS) using the Gregory method.
 
@@ -253,20 +257,20 @@ def compute_ecs_gregory(abrupt_data, start_year, end_year):
     abrupt_data : pd.DataFrame
         DataFrame containing the output from an abrupt 4xCO2 simulation.
         Must have a 'variable' column, a 'run_id' column, and integer year
-        columns.  The two required variables are
-        ``"Surface Air Ocean Blended Temperature Change"`` and
+        columns.  The two required variables are *temp_var* and
         ``"Heat Content|Ocean"``.
     start_year : int
         First year (inclusive) to include in the Gregory regression.
     end_year : int
         Last year (inclusive) to include in the Gregory regression.
+    temp_var : str
+        Temperature variable to regress on; GSAT (``IDEALISED_TEMP_VAR``) by default.
 
     Returns
     -------
     pd.Series
         ECS values (°C for a 2×CO₂ doubling) indexed by ``run_id``.
     """
-    temp_var = "Surface Air Ocean Blended Temperature Change"
     ohc_var  = "Heat Content|Ocean"
 
     id_col = "run_id" if "run_id" in abrupt_data.columns else "ensemble_member"
@@ -282,11 +286,15 @@ def compute_ecs_gregory(abrupt_data, start_year, end_year):
     ohc_ts  = _get_ts(ohc_var)
 
     years = sorted(y for y in temp_ts.columns if start_year <= y <= end_year)
+    # start_year is the first forced year: measure from the year before (the unforced state)
+    # when the run has it, otherwise the first-year jump is lost and ECS comes out 5-10% low.
+    if start_year - 1 in temp_ts.columns:
+        years = [start_year - 1] + years
 
     temp = temp_ts[years].values   # (n_members, n_years)
     ohc  = ohc_ts[years].values
 
-    delta_t = temp - temp[:, [0]]             # anomaly relative to start_year
+    delta_t = temp - temp[:, [0]]             # anomaly relative to the first year used
     N       = np.diff(ohc, axis=1)            # annual OHC change ≈ TOA imbalance
     delta_t_N = delta_t[:, 1:]               # aligned with N
 

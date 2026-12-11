@@ -64,7 +64,7 @@ def _synthetic_abrupt_dataset(n_members=4, n_years=30, seed=12345):
         ohc = ohc + rng.normal(0, 0.05, size=n_years)
 
         trow = {
-            "variable": "Surface Air Ocean Blended Temperature Change",
+            "variable": "Surface Air Temperature Change",
             "run_id": run_id,
         }
         orow = {"variable": "Heat Content|Ocean", "run_id": run_id}
