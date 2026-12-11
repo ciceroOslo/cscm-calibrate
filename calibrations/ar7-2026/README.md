@@ -23,7 +23,7 @@ A private `inputs.json` (path in `CALIB_INPUTS`) pins each one by sha256:
 - the AR7 history targets (not public);
 - the Ch5 chain samples (not public).
 
-`run.py check` and `weight.py` stop if a file doesn't match its pin.
+`run.py check` and `weight.py` stop if a file doesn't match its pin. `inputs.template.json` shows the format.
 
 `forcing_untracked.sha256` pins the forcing files that the repository tracks only as symlinks into an untracked `temp_indata/`.
 

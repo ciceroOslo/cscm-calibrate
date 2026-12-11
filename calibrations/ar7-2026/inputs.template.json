@@ -1,0 +1,17 @@
+{
+ "cmip_prior": {
+  "description": "Per-ESM response-parameter prior (npz): posterior draws of lambda, rlamdo, akapa, cpi, W, beto, mixed, ocean_efficacy per CMIP6/7 model, plus model uniqueness weights. Used by run.py check",
+  "file": "<path to cmip_response_prior.npz>",
+  "sha256": "<sha256 of that file>"
+ },
+ "ar7_targets": {
+  "description": "AR7 history targets (csv; not public). Used by weight.py, IPCC set only",
+  "file": "<path to ar7_targets.csv>",
+  "sha256": "<sha256 of that file>"
+ },
+ "ch5_chain_joint": {
+  "description": "AR7 Ch5 evidence chain joint ECS/TCR/TCRE samples (csv with columns ecs, tcr, tcre; not public). Used by weight.py, IPCC set only",
+  "file": "<path to baseline_joint_ecs_tcr_tcre_samples.csv>",
+  "sha256": "<sha256 of that file>"
+ }
+}
