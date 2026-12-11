@@ -127,6 +127,37 @@ class TestCSCMCalibrationPipeline:
         self.pipeline.weight_ensemble_and_draw_write_config(file_endstring="_t")
         assert captured["file_endstring"] == "_t"
         assert captured["output_ensemble_size"] == 50
+        assert captured["start_weights"] is None
+        assert captured["joint_metric_target"] is None
+
+    def test_weight_with_cmip_prior_and_joint_target(self, monkeypatch):
+        import numpy as np
+
+        self.config["prior_configs"]["cmip_prior"] = {"file": "prior.npz"}
+        self.config["joint_metric_target"] = {
+            "Variable Name": ["ECS"], "samples_path": "chain.csv", "samples_columns": ["ecs"],
+        }
+        with open(self.config_path, "w", encoding="utf-8") as fh:
+            json.dump(self.config, fh)
+        pipeline = cm.CSCMCalibrationPipeline(str(self.config_path))
+        # relative samples path is resolved against the config folder
+        assert pipeline.configs["joint_metric_target"]["samples_path"] == str(
+            self.tmp_path / "chain.csv"
+        )
+        out = self.tmp_path / "output"
+        out.mkdir()
+        np.save(out / "valid_sample_ids_all_chunks.npy", np.array(["_0_1", "_0_0"], dtype=object))
+        pd.DataFrame({"Index": ["_0_0", "_0_1"], "model_weight": [0.5, 2.0]}).to_csv(
+            out / "configs_10__cmip_prior.csv", index=False
+        )
+        monkeypatch.setattr(cm, "get_project_root", lambda: str(self.tmp_path))
+        captured = {}
+        monkeypatch.setattr(cm, "weight_ensemble_and_draw", lambda **kw: captured.update(kw))
+        pipeline.weight_ensemble_and_draw_write_config(draw_name="draw_x")
+        np.testing.assert_array_equal(captured["start_weights"], [2.0, 0.5])
+        assert captured["extra_inputs"]["cmip_prior_sidecar"].endswith("configs_10__cmip_prior.csv")
+        assert captured["joint_metric_target"]["samples_columns"] == ["ecs"]
+        assert captured["draw_name"] == "draw_x"
 
     # ----- run_full_calibration_pipeline ----------------------------------
 

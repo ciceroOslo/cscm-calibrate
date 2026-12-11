@@ -14,8 +14,11 @@ from .cmip_prior import CMIPConfigDistro, load_response_prior
 from .prune_distribution_to_timeseries import prune_all_chunks
 from .run_prior_ensemble import run_prior_ensemble
 from .set_up_calibration_configs_and_run import define_scendata_for_scm, make_padded_pdo_timeseries
-from .shared_functions import make_constraints_config_from_RCMIP_csv, make_dataframe_of_zeros
-from .weigth_ensemble_from_constraints_and_draw import weight_ensemble_and_draw
+from .shared_functions import get_project_root, make_constraints_config_from_RCMIP_csv, make_dataframe_of_zeros
+from .weigth_ensemble_from_constraints_and_draw import (
+    cmip_prior_start_weights,
+    weight_ensemble_and_draw,
+)
 from .run_extra_experiments_post_pruning import read_pruned_and_run_per_chunks
 
 try:
@@ -188,6 +191,11 @@ class CSCMCalibrationPipeline:
         cmip = configs_raw.get("prior_configs", {}).get("cmip_prior")
         if cmip is not None and not os.path.isabs(cmip["file"]):
             cmip["file"] = os.path.abspath(os.path.join(config_dir, cmip["file"]))
+        joint = configs_raw.get("joint_metric_target")
+        if joint is not None and not os.path.isabs(joint["samples_path"]):
+            joint["samples_path"] = os.path.abspath(
+                os.path.join(config_dir, joint["samples_path"])
+            )
 
         if constraints_to_read_separately is not None:
             configs_raw["constraint_configs"] = make_constraints_config_from_RCMIP_csv(
@@ -307,7 +315,9 @@ class CSCMCalibrationPipeline:
             file_endstring=file_endstring,
         )
 
-    def weight_ensemble_and_draw_write_config(self, read_idealised_constraints=False, file_endstring=None):
+    def weight_ensemble_and_draw_write_config(
+        self, read_idealised_constraints=False, file_endstring=None, draw_name=None
+    ):
         """
         Weight the ensemble, draw samples, and write the configurations
 
@@ -318,12 +328,19 @@ class CSCMCalibrationPipeline:
         with the appropriate configuration parameters.
         If no file end string is provided, it defaults to the instance's date string.
 
+        If the prior used a CMIP response prior (``prior_configs["cmip_prior"]``),
+        raking starts from the CMIP-prior importance weights. If the config has a
+        ``joint_metric_target`` block, the raked weights are then reweighted to
+        that joint metric distribution (see `weight_ensemble_and_draw`).
+
 
         Parameters
         ----------
         file_endstring : str, optional
             The string to append to the output file name.
             If None, uses the instance's `datestr` attribute.
+        draw_name : str, optional
+            Stem of the draw files (default ``draw_samples_{n}{file_endstring}``).
 
         Returns
         -------
@@ -331,6 +348,15 @@ class CSCMCalibrationPipeline:
         """
         if file_endstring is None:
             file_endstring = ""  # self.datestr
+        start_weights, extra_inputs = None, None
+        if self.configs.get("prior_configs", {}).get("cmip_prior") is not None:
+            output_dir = os.path.join(get_project_root(), "output")
+            ids = np.load(
+                os.path.join(output_dir, f"valid_sample_ids_all_chunks{file_endstring}.npy"),
+                allow_pickle=True,
+            )
+            start_weights, sidecar = cmip_prior_start_weights(output_dir, ids)
+            extra_inputs = {"cmip_prior_sidecar": sidecar}
         print(self.configs["constraint_configs"])
         if read_idealised_constraints:
             targ_paramat_fname = f"data_all_targs_paramats_include_idealised{file_endstring}.h5"
@@ -342,6 +368,13 @@ class CSCMCalibrationPipeline:
             output_ensemble_size=self.configs["meta_configs"]["output_ensemble_size"],
             targ_paramat_fname=targ_paramat_fname,
             draw_seed=self.configs["meta_configs"].get("draw_seed", 10099),
+            start_weights=start_weights,
+            average_last_iteration=self.configs["meta_configs"].get(
+                "average_last_iteration", True
+            ),
+            joint_metric_target=self.configs.get("joint_metric_target"),
+            draw_name=draw_name,
+            extra_inputs=extra_inputs,
         )
 
     def run_full_calibration_pipeline(self):
