@@ -56,3 +56,13 @@ Each manifest names the weighting code commit, the sha256 of every input (includ
 | Run | Commit | ciceroscm | Directory |
 |---|---|---|---|
 | 10 Dec 2026 | 4e7dfce | de2a84e (2.1.5) | `/storage/no-backup-nac/users/bensan/cscm-esm-runs/ar7_2026` |
+
+**Run 1** (10–11 Dec 2026). The steps took 4.9 h (prior), 1 min (prune), 7.2 h (idealised) and 1.3 h (history). Pruning kept 596,595 of 2M members. The history rerun reproduced the prior step's temperatures exactly. `verify_draw` passes for both sets.
+
+History-only (RCMIP) set, medians [5–95%] of the weighted ensemble. Kish ESS is 1422.
+
+| ECS (K) | TCR (K) | TCRE (K/1000 PgC) | ERFaer (W/m²) | OHC (ZJ) | Ocean sink (PgC/yr) | Land sink (PgC/yr, not fitted) |
+|---|---|---|---|---|---|---|
+| 4.84 [2.57, 8.12] | 2.28 [1.67, 3.09] | 1.84 [1.29, 2.54] | −1.25 [−1.76, −0.58] | 435 [317, 561] | 3.1 [2.28, 3.92] | 3.75 [2.87, 4.63] |
+
+The metric-reweighted (IPCC) results depend on inputs that aren't public, so they aren't recorded here.
