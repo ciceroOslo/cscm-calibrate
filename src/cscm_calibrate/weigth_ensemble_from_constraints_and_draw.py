@@ -5,6 +5,7 @@
 # mention in paper: skew-normal distribution
 # this is where Zeb earns his corn
 
+import glob
 import os
 
 import numpy as np
@@ -16,6 +17,7 @@ from tqdm.auto import tqdm
 from .plot_distributions_w_obs import pam_plotting
 from .reproducible_draw import weighted_draw, write_weights_and_manifest
 from .shared_functions import get_project_root, make_config_distro_json
+from .weighting import density_ratio_reweight, kish_ess
 
 NINETY_TO_ONESIGMA = scipy.stats.norm.ppf(0.95)
 
@@ -124,7 +126,9 @@ def add_entry_to_sample_distributions(samples, constraint_config, varnum):
     return samples
 
 
-def calculate_sample_weights(distributions, samples, niterations=50):
+def calculate_sample_weights(
+    distributions, samples, niterations=50, start_weights=None, average_last_iteration=True
+):
     """
     Calculate sample weights iteratively
 
@@ -141,6 +145,18 @@ def calculate_sample_weights(distributions, samples, niterations=50):
         columns correspond to features or variables.
     niterations : int, optional
         Number of iterations to perform for the reweighting process (default is 50).
+    start_weights : np.ndarray, optional
+        Non-negative weights to start from, one per sample, e.g. the CMIP-prior
+        model weights (default: all 1).
+    average_last_iteration : bool, optional
+        If True (default), the final weights are the second-last iteration's
+        weights times the mean of the last iteration's per-constraint factors.
+        If False, they are the weights after the last constraint of the last
+        iteration. When the constraints don't converge (one keeps pushing bins
+        that another pulls back), the mean factor can concentrate the weight
+        on a few members, so False is safer there. Without convergence the
+        result also depends on the constraint order: the last one is matched
+        best.
 
     Returns
     -------
@@ -160,7 +176,12 @@ def calculate_sample_weights(distributions, samples, niterations=50):
     The reweighting process is performed iteratively to better match the
     target marginal distributions.
     """
-    weights = np.ones(samples.shape[0])
+    if start_weights is None:
+        weights = np.ones(samples.shape[0])
+    else:
+        weights = np.asarray(start_weights, dtype=float).copy()
+        if weights.shape != (samples.shape[0],) or np.any(weights < 0):
+            raise ValueError("start_weights must hold one non-negative weight per sample")  # noqa: TRY003
     gofs = []
     gofs_full = []
 
@@ -196,8 +217,11 @@ def calculate_sample_weights(distributions, samples, niterations=50):
                 gof = ((unique_code_check_weights[1:-1] - 1) ** 2).sum()
                 gofs_full[-1].append(gof)
 
-    weights_stacked = np.vstack(weights_to_average).mean(axis=0)
-    weights_final = weights_stacked * weights_second_last_iteration
+    if average_last_iteration:
+        weights_stacked = np.vstack(weights_to_average).mean(axis=0)
+        weights_final = weights_stacked * weights_second_last_iteration
+    else:
+        weights_final = weights
 
     gofs_full.append(["Final iteration"])
     for unique_code_check in unique_codes:
@@ -254,8 +278,8 @@ def get_unique_code_weights(  # noqa: PLR0913
       correspond to underflow and overflow bins, respectively.
     - If a bin in the assessed range has no samples, its weight is set to zero.
     - If a bin has no existing weighted samples, its weight is set to one.
-    - The function asserts that the sum of weighted bin counts matches
-      the sum of sample bin counts when `j == 0` and `k == 0`.
+    - The function asserts that the weighted bin counts add up to the weight
+      of the samples inside the bins when `j == 0` and `k == 0`.
     """
     bin_edges = distributions[unique_code]["bins"]
     our_values = samples[unique_code].copy()
@@ -281,8 +305,9 @@ def get_unique_code_weights(  # noqa: PLR0913
         # print(our_values_bin_counts)
         # print(our_values_bin_idx)
         # print(weights)
-        np.testing.assert_equal(
-            existing_weighted_bin_counts.sum(), our_values_bin_counts.sum()
+        inside = (our_values_bin_idx >= 1) & (our_values_bin_idx <= nbins)
+        np.testing.assert_allclose(
+            existing_weighted_bin_counts.sum(), np.sum(weights[inside])
         )
 
     unique_code_weights = np.nan * np.zeros(bin_edges.shape[0] + 1)
@@ -322,6 +347,11 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
     plot_pam_distributions=True,
     targ_paramat_fname=None,
     draw_seed=10099,
+    start_weights=None,
+    average_last_iteration=True,
+    joint_metric_target=None,
+    draw_name=None,
+    extra_inputs=None,
 ):
     """
     Reweights an ensemble of samples based on constraints,
@@ -352,6 +382,22 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
         ``data_all_targs_paramats{file_endstring}.h5``).
     draw_seed : int, optional
         Seed for the weighted draw (default 10099).
+    start_weights : np.ndarray, optional
+        Weights to start the raking from, one per row of the target table
+        (e.g. from :func:`cmip_prior_start_weights`). Default: all 1.
+    average_last_iteration : bool, optional
+        Passed to :func:`calculate_sample_weights` (default True).
+    joint_metric_target : dict, optional
+        After raking to the constraints, reweight so the ensemble's joint
+        distribution of some metrics matches a target sample
+        (:func:`~cscm_calibrate.weighting.density_ratio_reweight`). Keys:
+        ``"Variable Name"`` (target-table columns, e.g. ECS, TCR, TCRE),
+        ``"samples_path"`` (CSV of target samples), ``"samples_columns"``
+        (its matching columns) and optionally ``"bandwidth"`` (default 0.25).
+    draw_name : str, optional
+        Stem of the output files (default ``draw_samples_{n}{file_endstring}``).
+    extra_inputs : dict, optional
+        More input files for the manifest to record and ``verify_draw`` to check.
 
     Returns
     -------
@@ -412,8 +458,44 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
     )
     niterations = 60
     weights, gofs, gofs_full = calculate_sample_weights(
-        ar_distributions, accepted, niterations=niterations
+        ar_distributions,
+        accepted,
+        niterations=niterations,
+        start_weights=start_weights,
+        average_last_iteration=average_last_iteration,
     )
+    manifest_extra = {
+        "niterations": niterations,
+        "start_weights": "all 1" if start_weights is None else "given",
+        "average_last_iteration": average_last_iteration,
+        "kish_ess_raked": float(kish_ess(weights)),
+    }
+    inputs = {}
+    if joint_metric_target is not None:
+        block = joint_metric_target
+        target = pd.read_csv(block["samples_path"])[block["samples_columns"]]
+        bandwidth = block.get("bandwidth", 0.25)
+        reweighted, uncovered = density_ratio_reweight(
+            targ[block["Variable Name"]].to_numpy(dtype=float),
+            weights,
+            target.to_numpy(dtype=float),
+            bandwidth=bandwidth,
+        )
+        # keep the raked weights' scale, which the effective-sample check below uses
+        weights = reweighted * weights.sum()
+        manifest_extra["joint_metric_target"] = {
+            **block,
+            "bandwidth": bandwidth,
+            "uncovered_target_mass": uncovered,
+        }
+        manifest_extra["kish_ess_final"] = float(kish_ess(weights))
+        # link (not copy: it may be non-public) the samples next to the draw, so
+        # verify_draw checks them
+        link = os.path.join(output_dir, os.path.basename(block["samples_path"]))
+        if not os.path.exists(link):
+            os.symlink(os.path.abspath(block["samples_path"]), link)
+        inputs["joint_metric_samples"] = link
+        print(f"Joint metric reweighting: target mass uncovered {uncovered:.3f}")
 
     if plot_pam_distributions:  # pragma: no cover
         pam_plotting(parammat, name_epithet=f"post1{file_endstring}")
@@ -434,7 +516,8 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
     all_ids = np.load(os.path.join(output_dir, ids_fname), allow_pickle=True)
     drawn = weighted_draw(all_ids, weights, output_ensemble_size, draw_seed)
 
-    draw_name = f"draw_samples_{output_ensemble_size}{file_endstring}"
+    if draw_name is None:
+        draw_name = f"draw_samples_{output_ensemble_size}{file_endstring}"
     write_weights_and_manifest(
         os.path.join(output_dir, draw_name),
         all_ids,
@@ -445,8 +528,10 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
         inputs={
             "targ_paramat": os.path.join(output_dir, targ_paramat_fname),
             "sample_ids": os.path.join(output_dir, ids_fname),
+            **inputs,
+            **(extra_inputs or {}),
         },
-        extra={"niterations": niterations},
+        extra=manifest_extra,
     )
     make_config_distro_json(
         parammat.iloc[drawn, :].to_numpy().transpose(),
@@ -455,3 +540,31 @@ def weight_ensemble_and_draw(  # noqa: PLR0913
         index_list=all_ids[drawn],
         output_dir=output_dir,
     )
+
+
+def cmip_prior_start_weights(output_dir, ids):
+    """
+    CMIP-prior importance weights for the given sample ids
+
+    Reads the prior's sidecar (``*_cmip_prior.csv``, from
+    :mod:`cscm_calibrate.cmip_prior`) in ``output_dir``: each sample's
+    ``model_weight`` (1 for box samples).
+
+    Returns
+    -------
+    weights : np.ndarray
+        One weight per id, in the order of ``ids``.
+    sidecar : str
+        Path of the sidecar file read.
+    """
+    found = sorted(glob.glob(os.path.join(output_dir, "*_cmip_prior.csv")))
+    if len(found) != 1:
+        raise FileNotFoundError(  # noqa: TRY003
+            f"expected one *_cmip_prior.csv in {output_dir}, found {len(found)}"
+        )
+    side = pd.read_csv(found[0], index_col="Index", dtype={"Index": str})
+    # a hash lookup: np.isin on string arrays compares every pair
+    pos = side.index.get_indexer(np.asarray(ids).astype(str))
+    if np.any(pos < 0):
+        raise KeyError(f"{np.sum(pos < 0)} ids are not in {found[0]}")  # noqa: TRY003
+    return side["model_weight"].to_numpy(dtype=float)[pos], found[0]

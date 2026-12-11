@@ -9,6 +9,7 @@ from cscm_calibrate.reproducible_draw import verify_draw
 from cscm_calibrate.weigth_ensemble_from_constraints_and_draw import (
     add_entry_to_sample_distributions,
     calculate_sample_weights,
+    cmip_prior_start_weights,
     get_unique_code_weights,
     opt,
     weight_ensemble_and_draw,
@@ -322,3 +323,113 @@ def test_weight_ensemble_and_draw_insufficient_effective_samples(
                 output_ensemble_size=10,
                 plot_pam_distributions=False,
             )
+
+
+def _one_constraint(rng, n=4000):
+    x = rng.normal(0.0, 1.0, n)
+    distributions = {"x": {"bins": np.linspace(-5, 5, 41), "values": rng.normal(0.5, 0.8, 10**5)}}
+    return pd.DataFrame({"x": x}), distributions
+
+
+def test_calculate_sample_weights_start_weights_kept_within_bins():
+    rng = np.random.default_rng(1)
+    samples, distributions = _one_constraint(rng)
+    start = rng.uniform(0.5, 2.0, len(samples))
+    w_eq, _, _ = calculate_sample_weights(distributions, samples, niterations=3)
+    w_st, _, _ = calculate_sample_weights(
+        distributions, samples, niterations=3, start_weights=start
+    )
+    # one constraint: members in the same bin keep their start-weight ratio
+    idx = np.digitize(samples["x"], distributions["x"]["bins"])
+    b = np.bincount(idx).argmax()
+    m = (idx == b) & (w_st > 0)
+    np.testing.assert_allclose(w_st[m] / start[m], (w_st[m] / start[m])[0])
+    # and the start weights do not change the weighted bin shares
+    shares = [np.bincount(idx, weights=w, minlength=42) / w.sum() for w in (w_eq, w_st)]
+    np.testing.assert_allclose(shares[0], shares[1], atol=1e-12)
+
+
+def test_calculate_sample_weights_no_averaging_matches_last_constraint():
+    # two constraints that disagree about the same quantity never converge
+    rng = np.random.default_rng(3)
+    x = rng.normal(0.0, 1.0, 4000)
+    bins = np.linspace(-5, 5, 41)
+    samples = pd.DataFrame({"a": x, "b": x})
+    distributions = {
+        "a": {"bins": bins, "values": rng.normal(0.5, 0.8, 10**5)},
+        "b": {"bins": bins, "values": rng.normal(-0.5, 0.8, 10**5)},
+    }
+    idx = np.digitize(x, bins)
+    target = np.histogram(distributions["b"]["values"], bins=bins)[0].astype(float)
+
+    def gap_to_last(average):
+        w, _, _ = calculate_sample_weights(
+            distributions, samples, niterations=5, average_last_iteration=average
+        )
+        shares = np.bincount(idx, weights=w, minlength=42)[1:41]
+        kept = shares > 0  # bins the other constraint or an empty ensemble bin zeroed
+        return np.abs(shares[kept] / shares.sum() - target[kept] / target[kept].sum()).max()
+
+    # without averaging the weights end on the last constraint, so they match it
+    assert gap_to_last(False) < 1e-10
+    # with averaging they don't
+    assert gap_to_last(True) > 1e-3
+
+
+def test_calculate_sample_weights_start_weights_wrong_shape():
+    samples, distributions = _one_constraint(np.random.default_rng(2), n=100)
+    with pytest.raises(ValueError, match="one non-negative weight per sample"):
+        calculate_sample_weights(distributions, samples, niterations=1, start_weights=np.ones(99))
+
+
+def test_cmip_prior_start_weights(tmp_path):
+    pd.DataFrame(
+        {"Index": ["_0_0", "_0_1", "_0_2"], "source": ["A", "box", "B"],
+         "model_weight": [0.5, 1.0, 2.0], "draw": [3, -1, 7]}
+    ).to_csv(tmp_path / "configs_3__cmip_prior.csv", index=False)
+    w, side = cmip_prior_start_weights(str(tmp_path), np.array(["_0_2", "_0_0"], dtype=object))
+    np.testing.assert_array_equal(w, [2.0, 0.5])
+    assert side.endswith("configs_3__cmip_prior.csv")
+    with pytest.raises(KeyError):
+        cmip_prior_start_weights(str(tmp_path), ["_0_9"])
+    (tmp_path / "other_cmip_prior.csv").write_text("Index,model_weight\n")
+    with pytest.raises(FileNotFoundError):
+        cmip_prior_start_weights(str(tmp_path), ["_0_0"])
+
+
+def test_weight_ensemble_and_draw_start_weights_and_joint_target(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "cscm_calibrate.weigth_ensemble_from_constraints_and_draw.get_project_root",
+        lambda: str(tmp_path),
+    )
+    out = tmp_path / "output"
+    out.mkdir()
+    rng = np.random.default_rng(3)
+    n = 6000
+    ecs = np.exp(rng.normal(np.log(3.5), 0.35, n))
+    tcr = 0.5 * ecs * np.exp(rng.normal(0, 0.1, n))
+    targ = pd.DataFrame({"gmst": rng.normal(1.2, 0.2, n), "ECS": ecs, "TCR": tcr})
+    parammat = pd.DataFrame({"p": rng.uniform(size=n)})
+    with pd.HDFStore(out / "data_all_targs_paramats.h5", "w") as st:
+        st["targ"] = targ
+        st["parammat"] = parammat
+    ids = np.array([f"_0_{i}" for i in range(n)], dtype=object)
+    np.save(out / "valid_sample_ids_all_chunks.npy", ids)
+    chain = pd.DataFrame({"ecs": np.exp(rng.normal(np.log(3.0), 0.2, 20000))})
+    chain["tcr"] = 0.6 * chain.ecs * np.exp(rng.normal(0, 0.15, len(chain)))
+    chain.to_csv(tmp_path / "chain.csv", index=False)
+    cc = {"Varname_short": ["GMST"], "Variable Name": ["gmst"], "lower_sigma": [0.2],
+          "upper_sigma": [0.2], "Central Value": [1.2]}
+    block = {"Variable Name": ["ECS", "TCR"], "samples_path": str(tmp_path / "chain.csv"),
+             "samples_columns": ["ecs", "tcr"], "bandwidth": 0.25}
+    weight_ensemble_and_draw(
+        cc, "", output_ensemble_size=50, plot_pam_distributions=False,
+        start_weights=rng.uniform(0.5, 1.5, n), joint_metric_target=block, draw_name="draw_joint",
+    )
+    checks = verify_draw(str(out / "draw_joint_manifest.json"))
+    assert all(checks.values())
+    assert checks["input:joint_metric_samples"]
+    assert (out / "chain.csv").is_symlink()
+    w = np.load(out / "draw_joint_weights.npz", allow_pickle=True)["weights"]
+    med = np.exp(np.average(np.log(ecs), weights=w))
+    assert abs(med - 3.0) < 0.15  # moved from 3.5 to the target's 3.0
